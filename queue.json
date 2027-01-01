@@ -1,3 +1,17 @@
+
 {
-  "videos": {}
+  "videos": {
+    "TEST_APPROVAL_001": {
+      "id": "TEST_APPROVAL_001",
+      "title": "Telegram 审批功能测试（虚拟视频）",
+      "url": "https://example.com/approval-test",
+      "channel_name": "TEST CHANNEL",
+      "channel_id": "TEST_CHANNEL",
+      "published_at": "2027-01-02T00:00:00+00:00",
+      "status": "pending",
+      "notified": false,
+      "created_at": "2027-01-02T00:00:00+00:00",
+      "test": true
+    }
+  }
 }

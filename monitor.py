@@ -254,20 +254,13 @@ def save_json(path, data):
     )
 
 
+
 def main():
     channels = load_json(CHANNEL_FILE, [])
     state = load_json(STATE_FILE, {})
     queue = load_json(QUEUE_FILE, {"videos": {}})
 
     queue.setdefault("videos", {})
-
-    # 先处理手机上的审批按钮
-    try:
-        count = process_callbacks(state, queue)
-        print(f"本次处理 Telegram 操作：{count} 条")
-    except Exception as e:
-        print(f"处理 Telegram 审批操作失败：{e}")
-        raise
 
     # 检查 YouTube 新视频
     for channel in channels:

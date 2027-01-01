@@ -1,6 +1,7 @@
 
 import json
 import os
+import time
 import urllib.request
 import urllib.parse
 import urllib.error
@@ -15,6 +16,8 @@ YT = "{http://www.youtube.com/xml/schemas/2015}"
 
 STATE_FILE = Path("state.json")
 CHANNEL_FILE = Path("channels.json")
+
+RETRY_DELAYS = [2, 5, 10]
 
 
 def send_telegram(message):
@@ -45,29 +48,52 @@ def get_feed(channel_id):
         headers={"User-Agent": "Mozilla/5.0"}
     )
 
-    with urllib.request.urlopen(request, timeout=30) as response:
-        xml_data = response.read()
+    for attempt in range(len(RETRY_DELAYS) + 1):
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                xml_data = response.read()
 
-    root = ET.fromstring(xml_data)
-    videos = []
+            root = ET.fromstring(xml_data)
+            videos = []
 
-    for entry in root.findall(f"{ATOM}entry"):
-        video_id = entry.findtext(f"{YT}videoId")
-        title = entry.findtext(f"{ATOM}title")
-        link = entry.find(f"{ATOM}link")
+            for entry in root.findall(f"{ATOM}entry"):
+                video_id = entry.findtext(f"{YT}videoId")
+                title = entry.findtext(f"{ATOM}title")
+                link = entry.find(f"{ATOM}link")
 
-        if video_id and title:
-            videos.append({
-                "id": video_id,
-                "title": title,
-                "url": (
-                    link.attrib.get("href")
-                    if link is not None
-                    else f"https://www.youtube.com/watch?v={video_id}"
-                )
-            })
+                if video_id and title:
+                    videos.append({
+                        "id": video_id,
+                        "title": title,
+                        "url": (
+                            link.attrib.get("href")
+                            if link is not None
+                            else f"https://www.youtube.com/watch?v={video_id}"
+                        )
+                    })
 
-    return videos
+            return videos
+
+        except urllib.error.HTTPError as e:
+            if e.code not in (429, 500, 502, 503, 504):
+                raise
+
+            error = e
+
+        except (urllib.error.URLError, TimeoutError) as e:
+            error = e
+
+        if attempt < len(RETRY_DELAYS):
+            delay = RETRY_DELAYS[attempt]
+            print(
+                f"RSS 请求失败：{error}，"
+                f"{delay} 秒后进行第 {attempt + 2} 次尝试"
+            )
+            time.sleep(delay)
+        else:
+            raise RuntimeError(
+                f"RSS 请求重试 {len(RETRY_DELAYS) + 1} 次仍然失败：{error}"
+            )
 
 
 def main():
@@ -91,11 +117,13 @@ def main():
         try:
             videos = get_feed(channel_id)
 
+            print(f"获取成功：{name}，当前 RSS 视频数：{len(videos)}")
+
             current_ids = [
                 video["id"] for video in videos
             ]
 
-            # 新频道：只初始化历史记录，不通知旧视频
+            # 新频道：只初始化历史记录，不发送旧视频
             if channel_id not in state:
                 state[channel_id] = current_ids[:100]
                 print(f"首次初始化，不发送历史视频：{name}")
@@ -119,10 +147,13 @@ def main():
                 send_telegram(message)
                 print(f"已通知：{video['title']}")
 
-            # 所有通知成功后，才更新该频道历史记录
+            # 只有全部通知成功后，才更新历史记录
             state[channel_id] = list(dict.fromkeys(
                 current_ids + list(state[channel_id])
             ))[:100]
+
+            if not new_videos:
+                print(f"没有发现新视频：{name}")
 
         except Exception as e:
             print(f"检查频道失败：{name}，原因：{e}")
@@ -132,6 +163,8 @@ def main():
         json.dumps(state, ensure_ascii=False, indent=2),
         encoding="utf-8"
     )
+
+    print("本次监控任务结束。")
 
 
 if __name__ == "__main__":

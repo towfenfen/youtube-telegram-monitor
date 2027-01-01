@@ -1,3 +1,4 @@
+
 name: YouTube Video Monitor
 
 on:
@@ -7,6 +8,10 @@ on:
 
 permissions:
   contents: write
+
+concurrency:
+  group: youtube-video-monitor
+  cancel-in-progress: false
 
 jobs:
   monitor:
@@ -27,12 +32,12 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python monitor.py
 
-      - name: Save video history
+      - name: Save video history and download queue
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add state.json
+          git add state.json queue.json
           git diff --cached --quiet || (
-            git commit -m "Update video monitoring history"
+            git commit -m "Update video history and download queue"
             git push
           )

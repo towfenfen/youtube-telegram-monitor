@@ -21,13 +21,15 @@
       "published_at": "2027-01-02T00:02:33+00:00",
       "channel_name": "Woodman Burgers",
       "channel_id": "UCnKRhFEVjuMgzQWqV2cpCUg",
-      "status": "downloading",
+      "status": "downloaded",
       "notified": true,
       "created_at": "2027-01-02T00:06:03.330415+00:00",
       "notified_at": "2027-01-02T00:06:04.220228+00:00",
-      "updated_at": "2027-01-02T05:47:34.444845+00:00",
+      "updated_at": "2027-01-02T05:48:09.291007+00:00",
       "email_notified": true,
-      "email_notified_at": "2027-01-02T05:35:42.245026+00:00"
+      "email_notified_at": "2027-01-02T05:35:42.245026+00:00",
+      "download_path": "D:\\VideoStudio\\Projects\\01_原始视频\\20270102_Woodman Burgers_ZRw3G07vUSk.mp4",
+      "downloaded_at": "2027-01-02T05:48:08.571480+00:00"
     }
   }
 }

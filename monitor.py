@@ -37,6 +37,10 @@ def now():
     return datetime.now(timezone.utc).isoformat()
 
 
+# ==============================
+# Telegram 通知
+# ==============================
+
 def telegram_api(method, params):
     url = f"https://api.telegram.org/bot{BOT_TOKEN}/{method}"
     data = urllib.parse.urlencode(params).encode("utf-8")
@@ -88,6 +92,10 @@ def send_video_notification(video):
     })
 
 
+# ==============================
+# QQ 邮箱通知
+# ==============================
+
 def send_email_notification(video):
     """通过 QQ 邮箱 SMTP 发送新视频提醒。"""
 
@@ -126,6 +134,10 @@ def send_email_notification(video):
         smtp.login(QQ_EMAIL_USER, QQ_EMAIL_PASSWORD)
         smtp.send_message(message)
 
+
+# ==============================
+# YouTube Data API v3
+# ==============================
 
 def youtube_api_request(endpoint, params):
     """
@@ -265,7 +277,7 @@ def get_latest_videos(channel_id):
             continue
 
         # 排除 YouTube 播放列表中的占位内容
-        if title == "Deleted video" or title == "Private video":
+        if title in ("Deleted video", "Private video"):
             continue
 
         videos.append({
@@ -277,6 +289,10 @@ def get_latest_videos(channel_id):
 
     return videos
 
+
+# ==============================
+# JSON 文件读写
+# ==============================
 
 def load_json(path, default):
     if not path.exists():
@@ -291,6 +307,10 @@ def save_json(path, data):
         encoding="utf-8"
     )
 
+
+# ==============================
+# 主监控程序
+# ==============================
 
 def main():
     if not YOUTUBE_API_KEY:
@@ -352,15 +372,24 @@ def main():
         except Exception as e:
             print(f"检查频道失败：{name}，原因：{e}")
 
-    # Telegram 和 QQ 邮箱分别发送
+    # ==============================
+    # Telegram 和 QQ 邮箱独立通知
+    # ==============================
+
     for video in queue["videos"].values():
-        if video.get("status") != "pending":
+
+        # 跳过虚拟测试视频
+        if video.get("test", False):
             continue
 
-        # Telegram 新视频通知
-        if not video.get("notified", False):
+        # Telegram：只给待审批视频发送通知
+        if (
+            video.get("status") == "pending"
+            and not video.get("notified", False)
+        ):
             try:
                 send_video_notification(video)
+
                 video["notified"] = True
                 video["notified_at"] = now()
 
@@ -371,10 +400,11 @@ def main():
                     f"Telegram 通知失败：{video['title']}，原因：{e}"
                 )
 
-        # QQ 邮箱新视频通知
+        # QQ 邮箱：独立发送，不受审批状态影响
         if not video.get("email_notified", False):
             try:
                 send_email_notification(video)
+
                 video["email_notified"] = True
                 video["email_notified_at"] = now()
 
@@ -385,6 +415,7 @@ def main():
                     f"QQ 邮箱通知失败：{video['title']}，原因：{e}"
                 )
 
+    # 保存视频历史和下载队列
     save_json(STATE_FILE, state)
     save_json(QUEUE_FILE, queue)
 

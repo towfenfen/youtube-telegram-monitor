@@ -24,83 +24,6 @@ jobs:
         with:
           python-version: "3.12"
 
-      # 诊断 YouTube 首页和官方 RSS 接口
-      - name: Diagnose YouTube RSS
-        run: |
-          python - <<'PY'
-          import urllib.request
-          import urllib.error
-
-          urls = [
-              "https://www.youtube.com/",
-              "https://www.youtube.com/feeds/videos.xml?channel_id=UCJZXgHtNcT4M0zFIIUX4A5Q"
-          ]
-
-          for url in urls:
-              print("\n测试地址：", url)
-
-              request = urllib.request.Request(
-                  url,
-                  headers={"User-Agent": "Mozilla/5.0"}
-              )
-
-              try:
-                  with urllib.request.urlopen(request, timeout=30) as response:
-                      print("HTTP:", response.status)
-                      print("Server:", response.headers.get("Server"))
-
-              except urllib.error.HTTPError as e:
-                  print("HTTP:", e.code)
-                  print("Server:", e.headers.get("Server"))
-
-              except Exception as e:
-                  print("请求异常:", repr(e))
-          PY
-
-      # 测试 YouTube Data API
-      - name: Test YouTube Data API
-        env:
-          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
-        run: |
-          python - <<'PY'
-          import os
-          import json
-          import urllib.request
-          import urllib.parse
-          import urllib.error
-
-          params = {
-              "part": "snippet",
-              "id": "UCJZXgHtNcT4M0zFIIUX4A5Q",
-              "key": os.environ["YOUTUBE_API_KEY"]
-          }
-
-          url = (
-              "https://youtube.googleapis.com/youtube/v3/channels?"
-              + urllib.parse.urlencode(params)
-          )
-
-          try:
-              with urllib.request.urlopen(url, timeout=30) as response:
-                  data = json.loads(response.read().decode("utf-8"))
-                  print("HTTP:", response.status)
-
-                  for item in data.get("items", []):
-                      print("频道名称:", item["snippet"]["title"])
-                      print("频道 ID:", item["id"])
-
-                  if not data.get("items"):
-                      print("没有找到频道信息")
-
-          except urllib.error.HTTPError as e:
-              print("HTTP:", e.code)
-              print("错误信息:", e.read().decode("utf-8"))
-
-          except Exception as e:
-              print("请求异常:", repr(e))
-          PY
-
-      # 正式运行监控程序
       - name: Run monitor
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -112,7 +35,6 @@ jobs:
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
         run: python monitor.py
 
-      # 保存视频历史和下载队列
       - name: Save video history and download queue
         run: |
           git config user.name "github-actions[bot]"

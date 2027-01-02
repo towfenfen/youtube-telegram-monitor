@@ -110,6 +110,7 @@ jobs:
           QQ_EMAIL_USER: ${{ secrets.QQ_EMAIL_USER }}
           QQ_EMAIL_PASSWORD: ${{ secrets.QQ_EMAIL_PASSWORD }}
           QQ_EMAIL_TO: ${{ secrets.QQ_EMAIL_TO }}
+          MAIL_APPROVAL_SECRET: ${{ secrets.MAIL_APPROVAL_SECRET }}
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
         run: python monitor.py
 

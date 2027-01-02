@@ -508,8 +508,24 @@ def youtube_api_request(endpoint, params):
             )
 
 
-def get_uploads_playlist_id(channel_id):
-    """获取频道的上传视频播放列表 ID。"""
+def get_uploads_playlist_id(channel_id, playlist_cache):
+    """
+    获取频道上传播放列表 ID。
+
+    如果已经缓存，直接使用缓存，不再请求 channels.list。
+    如果没有缓存，调用 API 获取并保存。
+    """
+
+    if channel_id in playlist_cache:
+        print(
+            f"使用已缓存的 uploads playlist ID：{channel_id}"
+        )
+
+        return playlist_cache[channel_id]
+
+    print(
+        f"首次获取 uploads playlist ID：{channel_id}"
+    )
 
     data = youtube_api_request(
         "channels",
@@ -526,23 +542,34 @@ def get_uploads_playlist_id(channel_id):
             f"没有找到频道，频道 ID：{channel_id}"
         )
 
-    return (
+    playlist_id = (
         items[0]
         .get("contentDetails", {})
         .get("relatedPlaylists", {})
         .get("uploads")
     )
 
-
-def get_latest_videos(channel_id):
-    """通过上传播放列表获取频道最新视频。"""
-
-    playlist_id = get_uploads_playlist_id(channel_id)
-
     if not playlist_id:
         raise RuntimeError(
             f"无法获取频道上传播放列表：{channel_id}"
         )
+
+    playlist_cache[channel_id] = playlist_id
+
+    print(
+        f"成功缓存 uploads playlist ID：{channel_id}"
+    )
+
+    return playlist_id
+
+
+def get_latest_videos(channel_id, playlist_cache):
+    """通过上传播放列表获取频道最新视频。"""
+
+    playlist_id = get_uploads_playlist_id(
+        channel_id,
+        playlist_cache
+    )
 
     data = youtube_api_request(
         "playlistItems",
@@ -646,6 +673,19 @@ def main():
     queue.setdefault("videos", {})
 
     # ==============================
+    # uploads playlist ID 持久化缓存
+    # ==============================
+
+    playlist_cache = state.setdefault(
+        "_uploads_playlist_ids",
+        {}
+    )
+
+    print(
+        f"已加载频道缓存数量：{len(playlist_cache)}"
+    )
+
+    # ==============================
     # 检查 YouTube 新视频
     # ==============================
 
@@ -657,7 +697,10 @@ def main():
         print(f"正在检查：{name}")
 
         try:
-            videos = get_latest_videos(channel_id)
+            videos = get_latest_videos(
+                channel_id,
+                playlist_cache
+            )
 
             current_ids = [
                 v["id"] for v in videos
@@ -782,6 +825,10 @@ def main():
 
     save_json(STATE_FILE, state)
     save_json(QUEUE_FILE, queue)
+
+    print(
+        f"频道 uploads playlist 缓存数量：{len(playlist_cache)}"
+    )
 
     print("本次监控任务结束。")
 

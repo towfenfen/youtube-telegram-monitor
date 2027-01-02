@@ -1,4 +1,4 @@
-
+```yaml
 name: YouTube Video Monitor
 
 on:
@@ -26,6 +26,39 @@ jobs:
         with:
           python-version: "3.12"
 
+      # 临时诊断：单独测试 GitHub Actions 是否能访问 YouTube RSS
+      - name: Test YouTube RSS
+        run: |
+          python - <<'PY'
+          import urllib.request
+          import urllib.error
+
+          channels = {
+              "BurgerGuy": "UCJZXgHtNcT4M0zFIIUX4A5Q",
+              "Woodman Burgers": "UCnKRhFEVjuMgzQWqV2cpCUg",
+              "SpudBros": "UC8_XVLTYEig0UNxuxIirRgQ"
+          }
+
+          for name, channel_id in channels.items():
+              url = (
+                  "https://www.youtube.com/feeds/videos.xml"
+                  f"?channel_id={channel_id}"
+              )
+
+              request = urllib.request.Request(
+                  url,
+                  headers={"User-Agent": "Mozilla/5.0"}
+              )
+
+              try:
+                  with urllib.request.urlopen(request, timeout=30) as response:
+                      print(f"{name}: HTTP {response.status}")
+              except urllib.error.HTTPError as e:
+                  print(f"{name}: HTTP {e.code}")
+              except Exception as e:
+                  print(f"{name}: {e}")
+          PY
+
       - name: Run monitor
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -44,3 +77,4 @@ jobs:
             git commit -m "Update video history and download queue"
             git push
           )
+```

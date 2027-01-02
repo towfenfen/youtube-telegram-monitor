@@ -187,7 +187,7 @@ def send_video_notification(video):
 # ==============================
 
 def send_email_notification(video):
-    """发送包含三个审批入口的 QQ 邮件。"""
+    """发送包含三个审批入口和完整视频链接的 QQ 邮件。"""
 
     if not all((
         QQ_EMAIL_USER,
@@ -235,6 +235,7 @@ def send_email_notification(video):
         (str(Header("YouTube 新视频提醒", "utf-8")), QQ_EMAIL_USER)
     )
 
+    # 支持多个收件人，GitHub Secret QQ_EMAIL_TO 中用英文逗号分隔
     message["To"] = QQ_EMAIL_TO
 
     message["Subject"] = str(
@@ -244,18 +245,19 @@ def send_email_notification(video):
         )
     )
 
-    # 纯文本备用内容
+    # 纯文本备用内容：保留可直接复制的完整视频 URL
     text_body = (
-        "发现 YouTube 新视频\n\n"
-        f"频道：{channel_name}\n"
-        f"标题：{title}\n"
-        f"发布时间：{video.get('published_at') or '未知'}\n"
-        f"视频链接：{video_url}\n\n"
-        "审批操作：\n\n"
-        f"批准下载：{approve_url}\n\n"
-        f"稍后决定：{later_url}\n\n"
-        f"跳过视频：{skip_url}\n\n"
-        f"审批链接有效期至：{expires_text}\n"
+        "发现 YouTube 新视频\\n\\n"
+        f"频道：{channel_name}\\n"
+        f"标题：{title}\\n"
+        f"发布时间：{video.get('published_at') or '未知'}\\n\\n"
+        "视频链接（可直接复制）：\\n"
+        f"{video_url}\\n\\n"
+        "审批操作：\\n\\n"
+        f"批准下载：{approve_url}\\n\\n"
+        f"稍后决定：{later_url}\\n\\n"
+        f"跳过视频：{skip_url}\\n\\n"
+        f"审批链接有效期至：{expires_text}\\n"
     )
 
     message.set_content(text_body)
@@ -270,6 +272,19 @@ def send_email_notification(video):
         video_url,
         quote=True
     )
+    safe_approve_url = html.escape(
+        approve_url,
+        quote=True
+    )
+    safe_later_url = html.escape(
+        later_url,
+        quote=True
+    )
+    safe_skip_url = html.escape(
+        skip_url,
+        quote=True
+    )
+    safe_expires_text = html.escape(expires_text)
 
     html_body = f"""
     <!DOCTYPE html>
@@ -307,10 +322,38 @@ def send_email_notification(video):
           {safe_published}
         </p>
 
+        <hr style="
+          border:none;
+          border-top:1px solid #eeeeee;
+          margin:20px 0;
+        ">
+
+        <h3>📺 视频链接</h3>
+
         <p>
-          <a href="{safe_video_url}">
-            ▶ 打开 YouTube 视频
+          <a href="{safe_video_url}"
+             style="
+               color:#2563eb;
+               text-decoration:none;
+               font-weight:bold;
+             ">
+            ▶ 点击打开 YouTube 视频
           </a>
+        </p>
+
+        <p style="
+          padding:12px;
+          background:#f1f5f9;
+          border-radius:7px;
+          font-size:14px;
+          line-height:1.7;
+          word-break:break-all;
+          overflow-wrap:anywhere;
+        ">
+          <strong>完整视频链接（可直接复制）：</strong><br>
+          <span style="color:#2563eb;">
+            {safe_video_url}
+          </span>
         </p>
 
         <hr style="
@@ -322,7 +365,7 @@ def send_email_notification(video):
         <h3>请选择审批操作</h3>
 
         <p style="margin:20px 0;">
-          <a href="{html.escape(approve_url, quote=True)}"
+          <a href="{safe_approve_url}"
              style="
                display:inline-block;
                padding:13px 24px;
@@ -337,7 +380,7 @@ def send_email_notification(video):
         </p>
 
         <p style="margin:20px 0;">
-          <a href="{html.escape(later_url, quote=True)}"
+          <a href="{safe_later_url}"
              style="
                display:inline-block;
                padding:13px 24px;
@@ -352,7 +395,7 @@ def send_email_notification(video):
         </p>
 
         <p style="margin:20px 0;">
-          <a href="{html.escape(skip_url, quote=True)}"
+          <a href="{safe_skip_url}"
              style="
                display:inline-block;
                padding:13px 24px;
@@ -374,7 +417,7 @@ def send_email_notification(video):
 
         <p style="font-size:12px;color:#888;">
           此邮件由 YouTube 自动监控系统发送。<br>
-          审批链接有效期至：{expires_text}
+          审批链接有效期至：{safe_expires_text}
         </p>
       </div>
     </body>
@@ -398,6 +441,10 @@ def send_email_notification(video):
         )
 
         smtp.send_message(message)
+
+    print(
+        f"QQ 邮件通知发送成功：{channel_name} - {title}"
+    )
 
 
 # ==============================

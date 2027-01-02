@@ -25,39 +25,50 @@ jobs:
         with:
           python-version: "3.12"
 
-      # 临时诊断：单独测试 GitHub Actions 是否能访问 YouTube RSS
-      - name: Test YouTube RSS
+      # 诊断 YouTube RSS：查看 HTTP 状态、响应头和错误正文
+      - name: Diagnose YouTube RSS
         run: |
           python - <<'PY'
           import urllib.request
           import urllib.error
 
-          channels = {
-              "BurgerGuy": "UCJZXgHtNcT4M0zFIIUX4A5Q",
-              "Woodman Burgers": "UCnKRhFEVjuMgzQWqV2cpCUg",
-              "SpudBros": "UC8_XVLTYEig0UNxuxIirRgQ"
-          }
+          channel_id = "UCJZXgHtNcT4M0zFIIUX4A5Q"
+          url = (
+              "https://www.youtube.com/feeds/videos.xml"
+              f"?channel_id={channel_id}"
+          )
 
-          for name, channel_id in channels.items():
-              url = (
-                  "https://www.youtube.com/feeds/videos.xml"
-                  f"?channel_id={channel_id}"
+          request = urllib.request.Request(
+              url,
+              headers={"User-Agent": "Mozilla/5.0"}
+          )
+
+          try:
+              with urllib.request.urlopen(request, timeout=30) as response:
+                  print("HTTP:", response.status)
+                  print("Headers:", dict(response.headers))
+                  print(
+                      "Body:",
+                      response.read(2000).decode(
+                          "utf-8", errors="replace"
+                      )
+                  )
+
+          except urllib.error.HTTPError as e:
+              print("HTTP:", e.code)
+              print("Headers:", dict(e.headers))
+              print(
+                  "Body:",
+                  e.read(2000).decode(
+                      "utf-8", errors="replace"
+                  )
               )
 
-              request = urllib.request.Request(
-                  url,
-                  headers={"User-Agent": "Mozilla/5.0"}
-              )
-
-              try:
-                  with urllib.request.urlopen(request, timeout=30) as response:
-                      print(f"{name}: HTTP {response.status}")
-              except urllib.error.HTTPError as e:
-                  print(f"{name}: HTTP {e.code}")
-              except Exception as e:
-                  print(f"{name}: {e}")
+          except Exception as e:
+              print("请求异常:", repr(e))
           PY
 
+      # 正式监控程序
       - name: Run monitor
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -67,6 +78,7 @@ jobs:
           QQ_EMAIL_TO: ${{ secrets.QQ_EMAIL_TO }}
         run: python monitor.py
 
+      # 保存视频历史和下载队列
       - name: Save video history and download queue
         run: |
           git config user.name "github-actions[bot]"
@@ -76,4 +88,3 @@ jobs:
             git commit -m "Update video history and download queue"
             git push
           )
-

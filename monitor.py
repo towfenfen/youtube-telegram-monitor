@@ -1,4 +1,3 @@
-
 import json
 import os
 import time
@@ -6,11 +5,20 @@ import urllib.request
 import urllib.parse
 import urllib.error
 import xml.etree.ElementTree as ET
+import smtplib
 from datetime import datetime, timezone
 from pathlib import Path
+from email.message import EmailMessage
+from email.header import Header
+from email.utils import formataddr
 
 BOT_TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
 CHAT_ID = os.environ["TELEGRAM_CHAT_ID"]
+
+# QQ 邮箱 SMTP 配置（通过 GitHub Actions Secrets 注入）
+QQ_EMAIL_USER = os.getenv("QQ_EMAIL_USER", "").strip()
+QQ_EMAIL_PASSWORD = os.getenv("QQ_EMAIL_PASSWORD", "").strip()
+QQ_EMAIL_TO = os.getenv("QQ_EMAIL_TO", "").strip()
 
 ATOM = "{http://www.w3.org/2005/Atom}"
 YT = "{http://www.youtube.com/xml/schemas/2015}"
@@ -28,7 +36,6 @@ def now():
 
 def telegram_api(method, params):
     url = f"https://api.telegram.org/bot{BOT_TOKEN}/{method}"
-
     data = urllib.parse.urlencode(params).encode("utf-8")
     request = urllib.request.Request(url, data=data)
 
@@ -78,111 +85,37 @@ def send_video_notification(video):
     })
 
 
-def answer_callback(callback_id, message):
-    telegram_api("answerCallbackQuery", {
-        "callback_query_id": callback_id,
-        "text": message
-    })
+def send_email_notification(video):
+    """通过 QQ 邮箱 SMTP 发送新视频提醒。"""
+    if not all((QQ_EMAIL_USER, QQ_EMAIL_PASSWORD, QQ_EMAIL_TO)):
+        raise RuntimeError(
+            "QQ 邮箱配置不完整，请检查 QQ_EMAIL_USER、"
+            "QQ_EMAIL_PASSWORD、QQ_EMAIL_TO 三个 GitHub Secrets。"
+        )
 
+    message = EmailMessage()
+    message["From"] = formataddr(
+        (str(Header("YouTube 新视频提醒", "utf-8")), QQ_EMAIL_USER)
+    )
+    message["To"] = QQ_EMAIL_TO
+    message["Subject"] = str(
+        Header(f"YouTube 新视频提醒：{video['channel_name']}", "utf-8")
+    )
 
-def remove_buttons(callback):
-    message = callback.get("message", {})
-    message_id = message.get("message_id")
+    body = (
+        "发现 YouTube 新视频\n\n"
+        f"频道：{video['channel_name']}\n"
+        f"标题：{video['title']}\n"
+        f"发布时间：{video.get('published_at') or '未知'}\n"
+        f"视频链接：{video['url']}\n\n"
+        "这是一封自动提醒邮件。审批和下载仍请通过 Telegram 操作。"
+    )
+    message.set_content(body)
 
-    if not message_id:
-        return
-
-    try:
-        telegram_api("editMessageReplyMarkup", {
-            "chat_id": CHAT_ID,
-            "message_id": message_id,
-            "reply_markup": json.dumps({"inline_keyboard": []})
-        })
-    except Exception as e:
-        print(f"移除按钮失败（不影响队列）：{e}")
-
-
-def process_callbacks(state, queue):
-    offset = state.get("_telegram_update_offset", 0)
-
-    updates = telegram_api("getUpdates", {
-        "offset": offset + 1,
-        "timeout": 0,
-        "allowed_updates": json.dumps(["callback_query"])
-    })
-
-    for update in updates:
-        update_id = update["update_id"]
-        callback = update.get("callback_query")
-
-        if callback:
-            data = callback.get("data", "")
-            parts = data.split("|", 1)
-
-            if len(parts) == 2:
-                action, video_id = parts
-                video = queue["videos"].get(video_id)
-
-                if not video:
-                    answer_callback(
-                        callback["id"],
-                        "找不到这条视频任务。"
-                    )
-
-                elif action == "approve":
-                    if video["status"] in ("pending", "deferred"):
-                        video["status"] = "approved"
-                        video["approved_at"] = now()
-                        answer_callback(
-                            callback["id"],
-                            "已批准！电脑启动后会自动下载。"
-                        )
-                        remove_buttons(callback)
-                        print(f"已批准下载：{video['title']}")
-                    else:
-                        answer_callback(
-                            callback["id"],
-                            f"当前任务状态：{video['status']}"
-                        )
-
-                elif action == "later":
-                    if video["status"] == "pending":
-                        video["deferred_at"] = now()
-                        answer_callback(
-                            callback["id"],
-                            "已保留，稍后再决定。"
-                        )
-                    else:
-                        answer_callback(
-                            callback["id"],
-                            f"当前任务状态：{video['status']}"
-                        )
-
-                elif action == "skip":
-                    if video["status"] in ("pending", "deferred"):
-                        video["status"] = "skipped"
-                        video["skipped_at"] = now()
-                        answer_callback(
-                            callback["id"],
-                            "已跳过，不会下载。"
-                        )
-                        remove_buttons(callback)
-                        print(f"已跳过：{video['title']}")
-                    else:
-                        answer_callback(
-                            callback["id"],
-                            f"当前任务状态：{video['status']}"
-                        )
-
-                else:
-                    answer_callback(callback["id"], "无法识别的操作。")
-
-            else:
-                answer_callback(callback["id"], "按钮数据格式错误。")
-
-        state["_telegram_update_offset"] = update_id
-
-    return len(updates)
+    # QQ 邮箱 SMTP SSL：smtp.qq.com:465
+    with smtplib.SMTP_SSL("smtp.qq.com", 465, timeout=30) as smtp:
+        smtp.login(QQ_EMAIL_USER, QQ_EMAIL_PASSWORD)
+        smtp.send_message(message)
 
 
 def get_feed(channel_id):
@@ -254,7 +187,6 @@ def save_json(path, data):
     )
 
 
-
 def main():
     channels = load_json(CHANNEL_FILE, [])
     state = load_json(STATE_FILE, {})
@@ -294,9 +226,9 @@ def main():
                         "channel_id": channel_id,
                         "status": "pending",
                         "notified": False,
+                        "email_notified": False,
                         "created_at": now()
                     }
-
                     print(f"加入待审核队列：{video['title']}")
 
             # 更新频道历史
@@ -307,16 +239,30 @@ def main():
         except Exception as e:
             print(f"检查频道失败：{name}，原因：{e}")
 
-    # 发送尚未成功通知的待审核视频
+    # Telegram 和 QQ 邮箱分别发送；一个渠道失败不影响另一个渠道
     for video in queue["videos"].values():
-        if (
-            video.get("status") == "pending"
-            and not video.get("notified", False)
-        ):
-            send_video_notification(video)
-            video["notified"] = True
-            video["notified_at"] = now()
-            print(f"Telegram 通知成功：{video['title']}")
+        if video.get("status") != "pending":
+            continue
+
+        # Telegram 新视频通知（带审批按钮）
+        if not video.get("notified", False):
+            try:
+                send_video_notification(video)
+                video["notified"] = True
+                video["notified_at"] = now()
+                print(f"Telegram 通知成功：{video['title']}")
+            except Exception as e:
+                print(f"Telegram 通知失败：{video['title']}，原因：{e}")
+
+        # QQ 邮箱新视频通知（不包含审批按钮）
+        if not video.get("email_notified", False):
+            try:
+                send_email_notification(video)
+                video["email_notified"] = True
+                video["email_notified_at"] = now()
+                print(f"QQ 邮箱通知成功：{video['title']}")
+            except Exception as e:
+                print(f"QQ 邮箱通知失败：{video['title']}，原因：{e}")
 
     save_json(STATE_FILE, state)
     save_json(QUEUE_FILE, queue)
